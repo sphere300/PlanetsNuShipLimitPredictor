@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name          Planets.nu - Ship Limit Predictor Plugin
 // @namespace     planetsnu/shipLimitPredictor
-// @version       1.3
-// @date          2026-11-15
+// @version       1.4
+// @date          2026-12-06
 // @author        sphere300
 // @description   A dashboard plugin that graphs ship counts by turn against the ship limit and predicts when the limit is reached
 // @include       http://planets.nu/*
@@ -44,6 +44,7 @@ Change log:
 1.1    Player average uses the average of the completed games [2026-11-15]
 1.2    Player average and My ships merged into My performance, benchmarked against the top half of your race [2026-11-15]
 1.3    Predictions follow the completed games instead of a straight line [2026-11-15]
+1.4    Updated for the new NU dashboard: icon menu link and dashboard-filters view buttons [2026-12-06]
 */
 function wrapper() { // wrapper for injection
 
@@ -52,7 +53,7 @@ function wrapper() { // wrapper for injection
 		return;
 	}
 
-	var plugin_version = 1.3;
+	var plugin_version = 1.4;
 
 	console.log("ShipLimitPredictor plugin version: v" + plugin_version);
 
@@ -77,12 +78,25 @@ function wrapper() { // wrapper for injection
 			var menus = $("#DashboardMenu > ul");
 			if (menus.length == 0)
 				return;
-			var menu = menus.length > 3 ? menus.eq(3) : menus.last();
-			$("<li style=\"color:" + plugin.colors.ships + "\">Ship Limit Prediction »</li>").tclick(function () {
+			var open = function () {
 				if (vgap.titleback)
 					vgap.titleback.show();
 				plugin.showPredictor();
-			}).appendTo(menu);
+			};
+			var modern = plugin.isModernUi();
+
+			//the menu group holding the Scoreboard link
+			var scoreboard = (typeof nu != "undefined" && nu.t && nu.t.scoreboard) ? nu.t.scoreboard : "Scoreboard";
+			var menu = menus.filter(function () { return $(this).text().indexOf(scoreboard) >= 0; }).first();
+			if (menu.length == 0)
+				menu = modern ? menus.eq(Math.min(2, menus.length - 1)) : (menus.length > 3 ? menus.eq(3) : menus.last());
+
+			if (modern) {
+				vgap.dash.addLeftMenuItem("Ship Limit Prediction", open, menu, "chart-line");
+				menu.find(".dashboard-link").last().find("i").css("color", plugin.colors.ships);
+			}
+			else
+				$("<li style=\"color:" + plugin.colors.ships + "\">Ship Limit Prediction »</li>").tclick(open).appendTo(menu);
 		},
 
 		showdashboard: function () {
@@ -168,7 +182,10 @@ function wrapper() { // wrapper for injection
 			vgap.closeSecond();
 			vgap.dash.content.empty();
 
-			var page = $("<div id='ShipLimitPredictor' class='DashPane' style='padding: 10px;'></div>").appendTo(vgap.dash.content);
+			//view filters sit above the scrolling pane, the same as the Planets and Starships views
+			plugin.renderFilters(vgap.dash.content);
+			var height = ($("#DashboardContent").height() || 600) - 70;
+			var page = $("<div id='ShipLimitPredictor' class='DashPane' style='padding: 10px; height: " + height + "px;'></div>").appendTo(vgap.dash.content);
 
 			if (!plugin.history) {
 				$("<div>Loading ship history...</div>").appendTo(page);
@@ -640,6 +657,46 @@ function wrapper() { // wrapper for injection
 			return ahead;
 		},
 
+		/**
+		 * The NU client from late 2026 builds the dashboard menu from icon buttons (.dashboard-link)
+		 * and its view tabs from .dashboard-filters buttons instead of ul.FilterMenu
+		 */
+		isModernUi: function () {
+			return $("#DashboardMenu .dashboard-link").length > 0;
+		},
+
+		/**
+		 * View filters for Total Ship Limit and My Performance, in the client's own filter style
+		 */
+		renderFilters: function (parent) {
+			var plugin = vgap.plugins["shipLimitPredictorPlugin"];
+			var views = [["galaxy", "Total Ship Limit", "globe"], ["performance", "My Performance", "user"]];
+			if (plugin.view != "galaxy" && plugin.view != "performance")
+				plugin.view = "galaxy";
+			var select = function (key) {
+				return function () {
+					if (plugin.view == key)
+						return;
+					plugin.view = key;
+					plugin.showPredictor();
+				};
+			};
+
+			if (plugin.isModernUi()) {
+				var bar = $("<div class='dashboard-filters' role='group'/>").attr("aria-label", "Ship limit views").appendTo(parent);
+				for (var v = 0; v < views.length; v++) {
+					var button = $("<button type='button'/>").attr("aria-pressed", String(plugin.view == views[v][0])).on("click", select(views[v][0])).appendTo(bar);
+					$("<i aria-hidden='true'/>").addClass("fas fa-" + views[v][2]).appendTo(button);
+					$("<span/>").text(views[v][1]).appendTo(button);
+				}
+				return;
+			}
+
+			var filterMenu = $("<ul class='FilterMenu'></ul>").appendTo(parent);
+			for (var v = 0; v < views.length; v++)
+				$("<li" + (plugin.view == views[v][0] ? " class='SelectedFilter'" : "") + ">" + views[v][1] + "</li>").tclick(select(views[v][0])).appendTo(filterMenu);
+		},
+
 		formatNumber: function (value) {
 			return (Math.round(value * 10) / 10).toString();
 		},
@@ -649,19 +706,6 @@ function wrapper() { // wrapper for injection
 		 */
 		renderPage: function (page) {
 			var plugin = vgap.plugins["shipLimitPredictorPlugin"];
-
-			var filterMenu = $("<ul class='FilterMenu'></ul>").appendTo(page);
-			var views = [["galaxy", "Total Ship Limit"], ["performance", "My Performance"]];
-			if (plugin.view != "galaxy" && plugin.view != "performance")
-				plugin.view = "galaxy";
-			for (var v = 0; v < views.length; v++) {
-				(function (key, label) {
-					$("<li" + (plugin.view == key ? " class='SelectedFilter'" : "") + ">" + label + "</li>").tclick(function () {
-						plugin.view = key;
-						plugin.showPredictor();
-					}).appendTo(filterMenu);
-				})(views[v][0], views[v][1]);
-			}
 
 			var series = plugin.getSeries(plugin.view);
 			var points = series.points;
